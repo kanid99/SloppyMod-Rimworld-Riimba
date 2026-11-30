@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Draws the trash chute: the linked pipe atlas, the menu icons, and the chute outlet.
+"""The trash chute's atlas layout and check, and its flat UI icons.
+
+The duct itself - the linked atlas and the menu icon - and the chute outlet are modelled in 3D
+by riimba3d_chute.py and riimba3d_facilities.py. What stays here is what is not a model: the
+buried chute's menu icon (a picture of something you cannot see, so a diagram, not a render),
+the drag-style icons for the build tool, and the atlas layout every chute tile must follow.
 
 The atlas is the part that can be quietly wrong. A linked graphic is sixteen tiles in a 4x4
 grid, one per combination of neighbours, and RimWorld picks a tile by bitmask:
@@ -48,63 +53,6 @@ def tile_origin(index):
     return column * TILE, (3 - row_from_bottom) * TILE
 
 
-def duct(draw, box, horizontal):
-    """One straight run: dark casing, a lit top face, and the darker channel down its middle."""
-    x0, y0, x1, y1 = box
-    rect(draw, box, fill=OUTLINE)
-    if horizontal:
-        rect(draw, (x0, y0 + 3, x1, y1 - 3), fill=CASE_DARK)
-        rect(draw, (x0, y0 + 5, x1, y0 + 5 + (y1 - y0) * 0.35), fill=CASE_LIT)
-        rect(draw, (x0, y1 - 13, x1, y1 - 8), fill=BAY_FLOOR)
-    else:
-        rect(draw, (x0 + 3, y0, x1 - 3, y1), fill=CASE_DARK)
-        rect(draw, (x0 + 5, y0, x0 + 5 + (x1 - x0) * 0.35, y1), fill=CASE_LIT)
-        rect(draw, (x1 - 13, y0, x1 - 8, y1), fill=BAY_FLOOR)
-
-
-def hub(draw, cx, cy):
-    """The junction box every tile has, so a bend or a tee reads as a fitting, not an overlap."""
-    size = HALF_WIDTH + 5
-    rect(draw, (cx - size, cy - size, cx + size, cy + size), fill=OUTLINE, radius=5)
-    rect(draw, (cx - size + 3, cy - size + 3, cx + size - 3, cy + size - 3), fill=CASE, radius=4)
-    rect(draw, (cx - size + 5, cy - size + 5, cx + size - 5, cy - 2), fill=CASE_LIT, radius=3)
-    ellipse(draw, (cx - 5, cy - 1, cx + 5, cy + 9), fill=CONTACT)
-
-
-def draw_tile(draw, index):
-    x, y = tile_origin(index)
-    cx, cy = x + TILE / 2, y + TILE / 2
-    w = HALF_WIDTH
-
-    # Arms run to the very edge of the tile, through the bleed, so neighbouring cells meet.
-    if index & UP:
-        duct(draw, (cx - w, y, cx + w, cy), horizontal=False)
-    if index & DOWN:
-        duct(draw, (cx - w, cy, cx + w, y + TILE), horizontal=False)
-    if index & LEFT:
-        duct(draw, (x, cy - w, cx, cy + w), horizontal=True)
-    if index & RIGHT:
-        duct(draw, (cx, cy - w, x + TILE, cy + w), horizontal=True)
-
-    hub(draw, cx, cy)
-
-
-def atlas():
-    image, draw = new_canvas(ATLAS, ATLAS)
-    for index in range(16):
-        draw_tile(draw, index)
-    return finish(image, ATLAS, ATLAS)
-
-
-def menu_icon():
-    """A straight east-west run with its fitting, cropped from what the atlas draws."""
-    size = TILE
-    image, draw = new_canvas(size, size)
-    duct(draw, (0, size / 2 - HALF_WIDTH, size, size / 2 + HALF_WIDTH), horizontal=True)
-    hub(draw, size / 2, size / 2)
-    return finish(image, size, size)
-
-
 def hidden_menu_icon():
     """The buried chute's menu icon: floor plates, with the duct beneath them shown only as a
     dashed outline - the same run as the ordinary icon, so the two read as a pair, but plainly
@@ -135,24 +83,6 @@ def hidden_menu_icon():
     rect(draw, (half - fitting, half - fitting, half + fitting, half + fitting),
          outline=CASE_LIT, width=3, radius=5)
     ellipse(draw, (half - 5, half - 1, half + 5, half + 9), fill=CONTACT)
-
-    return finish(image, size, size)
-
-
-def outlet():
-    size = 192
-    m = 16
-    image, draw = new_canvas(size, size)
-    rect(draw, (m, m, size - m, size - m), fill=OUTLINE, radius=16)
-    rect(draw, (m + 3, m + 3, size - m - 3, size - m - 3), fill=CASE_DARK, radius=14)
-    rect(draw, (m + 6, m + 6, size - m - 6, size - m - 12), fill=CASE, radius=12)
-    rect(draw, (m + 9, m + 9, size - m - 9, m + 9 + (size - 2 * m) * 0.28), fill=CASE_LIT, radius=10)
-
-    # The mouth trash drops out of, and the gold lip around it.
-    c = size / 2
-    rect(draw, (c - 46, c - 30, c + 46, c + 40), fill=CONTACT, radius=10)
-    rect(draw, (c - 40, c - 24, c + 40, c + 34), fill=OUTLINE, radius=8)
-    rect(draw, (c - 36, c - 20, c + 36, c + 30), fill=BAY_FLOOR, radius=6)
 
     return finish(image, size, size)
 
@@ -208,24 +138,9 @@ def verify_atlas(image):
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
 
-    image = atlas()
-    failures = verify_atlas(image)
-    if failures:
-        print("atlas does not match RimWorld's link bitmask layout:")
-        for failure in failures:
-            print(f"  {failure}")
-        return 1
-
-    outputs = {
-        "RiimbaTrashChute_Atlas": image,
-        "RiimbaTrashChute_MenuIcon": menu_icon(),
-        "RiimbaTrashChuteHidden_MenuIcon": hidden_menu_icon(),
-        "RiimbaChuteOutlet": outlet(),
-    }
-    for name, picture in outputs.items():
-        path = os.path.join(OUT_DIR, f"{name}.png")
-        picture.save(path)
-        print(f"wrote {path}")
+    path = os.path.join(OUT_DIR, "RiimbaTrashChuteHidden_MenuIcon.png")
+    hidden_menu_icon().save(path)
+    print(f"wrote {path}")
 
     ui_dir = os.path.join("Mods", "TrashChute", "Textures", "UI", "Designators")
     os.makedirs(ui_dir, exist_ok=True)
@@ -233,6 +148,15 @@ def main():
         path = os.path.join(ui_dir, f"{name}.png")
         picture.save(path)
         print(f"wrote {path}")
+
+    # The shipped atlas, checked as it is on disk - riimba3d_chute.py checks it before writing,
+    # and this catches anything that changed it since.
+    failures = verify_atlas(Image.open(os.path.join(OUT_DIR, "RiimbaTrashChute_Atlas.png")).convert("RGBA"))
+    if failures:
+        print("atlas does not match RimWorld's link bitmask layout:")
+        for failure in failures:
+            print(f"  {failure}")
+        return 1
 
     print("atlas: all 16 tiles link exactly where their bitmask says")
     return 0

@@ -218,12 +218,12 @@ def check_overhang_masks_unit(rot, station, lip, draw_size, failures):
             failures.append(
                 f"{rot}: {leaked} px of a unit docked at bay {i} show past the inner edge of "
                 f"the overhang - it would appear to sit on top of the station. Raise LIP_INSET "
-                f"in riimba_station.py.")
+                f"in riimba3d_station.py.")
         elif not MIN_MASKED <= fraction <= MAX_MASKED:
             failures.append(
                 f"{rot}: the overhang hides {fraction:.1%} of a unit docked at bay {i}, outside "
                 f"the {MIN_MASKED:.0%}-{MAX_MASKED:.0%} band - adjust LIP_DEPTH in "
-                f"riimba_station.py.")
+                f"riimba3d_station.py.")
         elif i == 1:
             print(f"{'':>6}  overhang hides {fraction:.1%} of a unit on the centre bay, "
                   f"nothing showing past it")

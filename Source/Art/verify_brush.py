@@ -10,7 +10,7 @@ The machine is drawn as four layers that turn independently (see Source/Art/READ
 
 Three things can drift apart silently here, and none of them errors at run time:
 
-  1. The brush offset in Defs/ThingDefs_Races/Riimba.xml against what riimba_unit.py's own
+  1. The brush offset in Defs/ThingDefs_Races/Riimba.xml against what riimba_geometry.py
      constants imply.
   2. The shell's rotational symmetry. It is the one layer that does not turn, which only
      looks right because a disc looks the same at every angle. Put anything directional on
@@ -31,7 +31,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import riimba_unit  # noqa: E402
+import riimba_geometry as geometry  # noqa: E402
 
 DEF_PATH = os.path.join("Defs", "ThingDefs_Races", "Riimba.xml")
 TEXTURE_DIR = os.path.join("Textures", "Things", "Pawn", "Riimba")
@@ -78,12 +78,12 @@ def opaque_mask(image):
 
 
 def check_offsets(props, failures):
-    side, forward = riimba_unit.brush_offset_in_cells(BODY_DRAW_SIZE)
+    side, forward = geometry.brush_offset_in_cells(BODY_DRAW_SIZE)
 
     expected = {
         "brushAlong": abs(side),
         "brushOut": forward,
-        "brushDrawSize": riimba_unit.BRUSH_SIZE / riimba_unit.SIZE * BODY_DRAW_SIZE,
+        "brushDrawSize": geometry.BRUSH_SIZE / geometry.SIZE * BODY_DRAW_SIZE,
         "bodyDrawSize": BODY_DRAW_SIZE,
     }
 
@@ -148,7 +148,7 @@ def check_brush_tucks_under(props, failures):
 
     # Cells -> body-sprite pixels. Map z runs UP and texture y runs DOWN, hence the negated
     # forward term: the brush is ahead of the machine, which is towards the top of the texture.
-    scale = riimba_unit.SIZE / BODY_DRAW_SIZE
+    scale = geometry.SIZE / BODY_DRAW_SIZE
     cx = shell.width / 2 + (-props["brushAlong"]) * scale
     cy = shell.height / 2 - props["brushOut"] * scale
 

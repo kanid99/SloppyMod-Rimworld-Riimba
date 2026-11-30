@@ -9,3 +9,4 @@ Mods/TrashChute/Assemblies/*
 !Mods/TrashChute/Assemblies/RiimbaChute.dll
 *.user
 __pycache__/
+Source/Art/.render_tmp/

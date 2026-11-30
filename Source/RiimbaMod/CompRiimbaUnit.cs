@@ -25,8 +25,8 @@ namespace RiimbaMod
         // its position has to be described here rather than baked into the body sprite.
         //
         // along/out are the hub's offset from the disc's centre in cells, resolved against the
-        // facing: "out" is towards the front, "along" is sideways. Both come straight out of
-        // Source/Art/riimba_unit.py, which prints them when it regenerates the textures, and
+        // facing: "out" is towards the front, "along" is sideways. Both are defined by
+        // Source/Art/riimba_geometry.py, which the 3D drone model is built around, and
         // verify_brush.py fails the build if the two ever disagree.
         // Layers drawn around the shell. The shell itself is the pawn's body graphic and is
         // never rotated - see Source/Art/README.md for why the machine is split this way.
