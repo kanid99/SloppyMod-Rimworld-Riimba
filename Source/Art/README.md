@@ -34,14 +34,17 @@ one map cell (the drone is modelled in sprite pixels instead; its script says wh
 
 RimWorld's own art is abstract rather than rendered, so the renders are kept in that register:
 
-* **Flat, cel-style shading.** Every material has exactly three tones - shade, base and lit -
-  with hard steps between them and no gradient. A toon shader picks the tone from the angle a
-  surface makes with the light (`riimba3d_common.material`); there is no ambient light, no
-  bounce light and no specular, so nothing in between can creep in.
+* **Flat fills, softly shaded.** Every material has three tones - shade, base and lit. A toon
+  shader picks the tone from the angle a surface makes with the light and feathers each step a
+  little (`riimba3d_common.material`), so the shading reads as airbrushed onto a flat fill.
+  There is no ambient light, no bounce light and no specular, so no glossy render gradients.
+* **A painted finish** (`riimba3d_common.paint`): colour muted toward grey and warmed, a soft
+  dark rim just inside every silhouette so things sit on the ground, and a faint brush grain.
+* **Big shapes, few details**: a vent is three broad slats, not a fine grille.
 * **One sun, from the top of the screen**, as every vanilla sprite is lit, casting no shadows.
   North-facing slopes take the lit tone, flat tops the base tone, south-facing slopes shade.
   The drone's turning layers are lit from straight above and use only base and shade.
-* **Ink lines** (Freestyle) round every part, lighter inside the silhouette.
+* **Heavy ink lines** (Freestyle) round every part, in a warm near-black, lighter inside the silhouette.
 * **A dark silhouette outline**, painted just inside the edge after rendering, as the game's
   own sprites have. Inside, not grown outside, so a sprite's footprint is exactly what was
   modelled - the overhang mask and the brush coverage are measured against it.

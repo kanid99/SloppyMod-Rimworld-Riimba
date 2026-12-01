@@ -109,17 +109,14 @@ def build():
                        mats["case_dark"], 0.02))
     parts.append(c.box("Window", -0.36, -0.61, TOP + 0.06, 0.36, -0.35, TOP + 0.105,
                        mats["glass"], 0.01))
-    for x in (-0.12, 0.12):
-        parts.append(c.box(f"WindowBar{x:+.2f}", x - 0.01, -0.61, TOP + 0.06, x + 0.01, -0.35,
-                           TOP + 0.11, mats["case_dark"]))
-
-    # Vent grilles either side of the window.
+    # Vent grilles either side of the window: three broad slats, not a fine grille - at
+    # RimWorld's zoom fine detail turns to noise, and vanilla machines are drawn in big shapes.
     for vx in (-1.0, 1.0):
-        for k in range(5):
-            y = -0.66 + k * 0.085
+        for k in range(3):
+            y = -0.68 + k * 0.14
             # Standing proud of the lid's crown, which peaks about TOP + 0.08.
-            parts.append(c.box(f"Vent{vx:+.0f}{k}", vx - 0.26, y, TOP + 0.03, vx + 0.26,
-                               y + 0.035, TOP + 0.10, mats["vent"], 0.008))
+            parts.append(c.box(f"Vent{vx:+.0f}{k}", vx - 0.24, y, TOP + 0.03, vx + 0.24,
+                               y + 0.07, TOP + 0.10, mats["vent"], 0.015))
 
     return parts
 

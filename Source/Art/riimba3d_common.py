@@ -12,11 +12,12 @@ To keep 3D renders in RimWorld's register rather than a photoreal one - the over
 
 * bold dark ink lines: a thick one round the silhouette and a lighter one round every major
   part inside it (Blender's Freestyle line renderer), as vanilla sprites are drawn;
-* FLAT, cel-style shading: every material has exactly three tones - shade, base and lit -
-  with hard steps between them, never a gradient. A toon shader picks the tone from the angle
-  a surface makes with the light; there is no ambient light, no bounce light and no specular,
-  so nothing in between can creep in. This is the single biggest thing that makes a sprite
-  read as RimWorld's;
+* flat fills with soft, airbrushed shading: every material has three tones - shade, base and
+  lit - and a toon shader picks the tone from the angle a surface makes with the light,
+  feathered a little at each step. No ambient light, no bounce light and no specular, so the
+  forms read as painted fills, never as a render's glossy gradients;
+* a painted finish (paint()): muted, slightly warm colour, a soft dark rim inside every
+  silhouette and a faint brush grain over the fills;
 * one sun from the top of the screen for direction, but casting NO shadows - vanilla sprites
   never bake a shadow onto the ground or across another part, the game draws its own;
 * big simple forms: nothing smaller than a few pixels at game zoom, where it only turns into
@@ -40,7 +41,7 @@ SHELL_LIT = (96, 102, 112)
 BUMPER = (158, 164, 174)
 TEAL = (60, 168, 178)
 BRUSH = (196, 186, 150)
-OUTLINE = (18, 20, 24)
+OUTLINE = (30, 29, 28)
 CASE = (112, 108, 104)
 CASE_DARK = (74, 71, 70)
 CASE_LIT = (146, 142, 138)
@@ -59,6 +60,9 @@ LIGHT = 1.0
 # tone, and one tipped south by more than about 18 degrees falls into shade.
 BASE_SIZE = 0.65      # within 58.5 degrees: base tone
 LIT_SIZE = 0.30       # within 27 degrees: lit tone
+# How far each step is feathered. Vanilla sprites are flat fills with soft, airbrushed
+# shading - not the hard bands of a cartoon - so the steps blend over a few degrees.
+SMOOTH = 0.22
 
 
 def srgb_to_linear(c):
@@ -190,24 +194,25 @@ def enable_ink(px_per_cell, weight=1.0):
     style.color = [srgb_to_linear(v) for v in OUTLINE]
     # 192px per cell gives 2.4 final pixels: about 0.8px on screen at 64px a cell, heavier
     # where the camera is zoomed in. Doubled here for the supersampled render.
-    style.thickness = max(1.0, px_per_cell * 0.0125 * weight) * SUPERSAMPLE
+    style.thickness = max(1.5, px_per_cell * 0.019 * weight) * SUPERSAMPLE
     return lineset
 
 
 def _toon_gain(size):
     """What a Toon BSDF of colour 1 returns from a LIGHT-strength sun, at a given size.
 
-    Cycles normalises the toon lobe over its cone, so the narrower it is the brighter it
-    gets; measured against renders, this matches to within a percent.
+    Cycles normalises the toon lobe over its cone - out to size + smooth, the feathered edge
+    included - so the narrower it is the brighter it gets; measured against renders, this
+    matches to within a few percent.
     """
-    cone = 1.0 - math.cos(size * math.pi / 2.0)
+    cone = 1.0 - math.cos(min(1.0, size + SMOOTH) * math.pi / 2.0)
     return 1.022 * LIGHT / (2.0 * math.pi * cone)
 
 
 def tones(colour):
     """The shade, base and lit tones of a palette colour, sRGB."""
-    shade = tuple(round(v * 0.66) for v in colour)
-    lit = tuple(min(255, round(v * 1.20 + 16)) for v in colour)
+    shade = tuple(round(v * 0.74) for v in colour)
+    lit = tuple(min(255, round(v * 1.10 + 10)) for v in colour)
     return shade, tuple(colour), lit
 
 
@@ -255,7 +260,7 @@ def material(name, colour, roughness=None, metallic=None, specular=None, emissio
         toon = nodes.new("ShaderNodeBsdfToon")
         toon.component = "DIFFUSE"
         toon.inputs["Size"].default_value = size
-        toon.inputs["Smooth"].default_value = 0.0
+        toon.inputs["Smooth"].default_value = SMOOTH
         gain = _toon_gain(size)
         step = [max(0.0, (a - b) / gain) for a, b in zip(rgba(above)[:3], rgba(below)[:3])]
         toon.inputs["Color"].default_value = (*step, 1.0)
@@ -429,6 +434,50 @@ def show_all():
         obj.hide_render = False
 
 
+def paint(image, seed=7):
+    """Take the clean render to a painted sprite: muted colour, a soft dark rim, a little grain.
+
+    These are the three things that most separate a vanilla sprite from a 3D render once the
+    shapes and lines are right:
+
+    * muted colour - vanilla's palette is greyed and warm, never a render's clean primaries;
+    * a soft darkening just inside the silhouette, which vanilla painters put round every
+      object so it sits down into the ground instead of floating on it;
+    * a faint, blotchy grain over every fill, the trace of the brush. Fixed seed, so a
+      re-render with no model change gives the same pixels.
+
+    Alpha is left exactly as rendered: the checks measure the footprint.
+    """
+    import numpy as np
+
+    rgba_px = np.asarray(image, dtype=np.float32)
+    rgb, alpha = rgba_px[..., :3], rgba_px[..., 3]
+    h, w = alpha.shape
+
+    # Muted: 18% toward grey, and a touch warm.
+    grey = rgb.mean(axis=2, keepdims=True)
+    rgb = rgb + (grey - rgb) * 0.18
+    rgb *= np.array([1.015, 1.0, 0.975], dtype=np.float32)
+
+    # The soft rim: how far inside the silhouette a pixel is, from a blurred alpha.
+    radius = max(2.0, min(w, h) / 28.0)
+    solid = Image.fromarray((alpha > 128).astype(np.uint8) * 255)
+    depth = np.asarray(solid.filter(ImageFilter.GaussianBlur(radius)), dtype=np.float32) / 255.0
+    inside = np.clip((depth - 0.5) * 2.0, 0.0, 1.0)
+    rgb *= (1.0 - 0.22 * (1.0 - inside))[..., None]
+
+    # Grain: coarse blotches and fine speckle, multiplied in.
+    rng = np.random.default_rng(seed)
+    coarse = Image.fromarray(rng.integers(0, 256, (max(2, h // 10), max(2, w // 10)),
+                                          dtype=np.uint8)).resize((w, h), Image.BICUBIC)
+    coarse = (np.asarray(coarse, dtype=np.float32) / 255.0 - 0.5) * 0.04
+    fine = (rng.random((h, w), dtype=np.float32) - 0.5) * 0.03
+    rgb *= (1.0 + coarse + fine)[..., None]
+
+    out = np.dstack([np.clip(rgb, 0, 255), alpha]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
 def finish(raw_path, size, outline=True, outline_px=4):
     """Reduce a supersampled render to its final size and draw the silhouette outline.
 
@@ -436,7 +485,7 @@ def finish(raw_path, size, outline=True, outline_px=4):
     sprite's opaque footprint is exactly what was modelled - the overhang mask and the brush
     coverage are measured against that footprint.
     """
-    image = Image.open(raw_path).convert("RGBA").resize(size, Image.LANCZOS)
+    image = paint(Image.open(raw_path).convert("RGBA").resize(size, Image.LANCZOS))
     if not outline:
         return image
 
