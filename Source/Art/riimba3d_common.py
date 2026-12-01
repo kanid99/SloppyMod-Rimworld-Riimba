@@ -12,10 +12,13 @@ To keep 3D renders in RimWorld's register rather than a photoreal one - the over
 
 * bold dark ink lines: a thick one round the silhouette and a lighter one round every major
   part inside it (Blender's Freestyle line renderer), as vanilla sprites are drawn;
+* FLAT, cel-style shading: every material has exactly three tones - shade, base and lit -
+  with hard steps between them, never a gradient. A toon shader picks the tone from the angle
+  a surface makes with the light; there is no ambient light, no bounce light and no specular,
+  so nothing in between can creep in. This is the single biggest thing that makes a sprite
+  read as RimWorld's;
 * one sun from the top of the screen for direction, but casting NO shadows - vanilla sprites
-  never bake a shadow onto the ground or across another part, the game draws its own - with
-  soft ambient light doing the shading in recesses, the way vanilla's painted shading does;
-* matte materials with very little specular, so the forms read by tone, not by glints;
+  never bake a shadow onto the ground or across another part, the game draws its own;
 * big simple forms: nothing smaller than a few pixels at game zoom, where it only turns into
   noise;
 * rendered at twice the final size and reduced, so edges are clean at RimWorld's zoom.
@@ -47,6 +50,16 @@ RUBBER = (34, 36, 40)
 
 SUPERSAMPLE = 2
 
+# Every light has this strength; the toon materials are solved against it.
+LIGHT = 1.0
+
+# The two tone steps, as toon "size": the fraction of 90 degrees off the light within which a
+# surface takes the tone. Under the sun (50 degrees up, from the north) a flat top is 40
+# degrees off it, so it takes the base tone; a slope tipped toward the north takes the lit
+# tone, and one tipped south by more than about 18 degrees falls into shade.
+BASE_SIZE = 0.65      # within 58.5 degrees: base tone
+LIT_SIZE = 0.30       # within 27 degrees: lit tone
+
 
 def srgb_to_linear(c):
     c = c / 255.0
@@ -63,9 +76,12 @@ def reset_scene():
 
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 48
-    scene.cycles.use_denoising = True
-    scene.cycles.max_bounces = 4
+    # Flat tones need no noise reduction: with no bounces and no ambient, each pixel's tone is
+    # exact, and the samples are only there to anti-alias the edges between tones. A denoiser
+    # would smear the steps back into gradients.
+    scene.cycles.samples = 16
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 0
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
@@ -78,12 +94,12 @@ def reset_scene():
     scene.world = world
     world.use_nodes = True
     background = world.node_tree.nodes["Background"]
-    background.inputs["Color"].default_value = (0.42, 0.44, 0.48, 1.0)
-    background.inputs["Strength"].default_value = 0.62
+    # No ambient light at all: the shade tone is emitted by each material itself.
+    background.inputs["Strength"].default_value = 0.0
     return scene
 
 
-def add_sun(strength=2.6, elevation=50.0, azimuth=0.0):
+def add_sun(strength=LIGHT, elevation=50.0, azimuth=0.0):
     """A sun from the top of the screen (+Y is north, up the sprite).
 
     elevation is degrees above the horizon; azimuth swings it off due north. Light from
@@ -94,8 +110,9 @@ def add_sun(strength=2.6, elevation=50.0, azimuth=0.0):
     data.energy = strength
     # Direction only. A vanilla sprite never has a shadow painted across it or onto the
     # ground - RimWorld draws building shadows itself - so the sun shades by the angle of each
-    # surface and casts nothing; the ambient light's occlusion still darkens the recesses.
+    # surface and casts nothing.
     data.use_shadow = False
+    data.angle = 0.0
     sun = bpy.data.objects.new("Sun", data)
     bpy.context.scene.collection.objects.link(sun)
 
@@ -107,7 +124,7 @@ def add_sun(strength=2.6, elevation=50.0, azimuth=0.0):
     return sun
 
 
-def add_overhead_light(strength=2.2):
+def add_overhead_light(strength=LIGHT):
     """Light from straight above, for layers that rotate in game.
 
     The drone's face, wheels and brush turn with its heading, so any direction baked into
@@ -117,6 +134,7 @@ def add_overhead_light(strength=2.2):
     data = bpy.data.lights.new("Overhead", type="SUN")
     data.energy = strength
     data.use_shadow = False
+    data.angle = 0.0
     light = bpy.data.objects.new("Overhead", data)
     bpy.context.scene.collection.objects.link(light)
     return light
@@ -176,19 +194,76 @@ def enable_ink(px_per_cell, weight=1.0):
     return lineset
 
 
-def material(name, colour, roughness=0.7, metallic=0.0, specular=0.25, emission=None,
-             emission_strength=0.0):
+def _toon_gain(size):
+    """What a Toon BSDF of colour 1 returns from a LIGHT-strength sun, at a given size.
+
+    Cycles normalises the toon lobe over its cone, so the narrower it is the brighter it
+    gets; measured against renders, this matches to within a percent.
+    """
+    cone = 1.0 - math.cos(size * math.pi / 2.0)
+    return 1.022 * LIGHT / (2.0 * math.pi * cone)
+
+
+def tones(colour):
+    """The shade, base and lit tones of a palette colour, sRGB."""
+    shade = tuple(round(v * 0.66) for v in colour)
+    lit = tuple(min(255, round(v * 1.20 + 16)) for v in colour)
+    return shade, tuple(colour), lit
+
+
+def material(name, colour, roughness=None, metallic=None, specular=None, emission=None,
+             emission_strength=None, overhead=False):
+    """A flat, cel-shaded material: three hard tones of colour and nothing in between.
+
+    The shade tone is emitted, so a surface turned away from the light is that tone exactly.
+    One toon lobe adds the step up to the base tone, a narrower one the step to the lit tone.
+
+    A material with an emission colour is something lit from inside - a lamp, a contact -
+    and is that colour flat all over, with only the lit step on top for a glint.
+
+    overhead=True is for parts lit from straight above (the drone's turning layers). There a
+    flat top faces the light squarely and would all come out in the lit tone, so the lit step
+    is left off: tops take the base tone and only the steep, rounded edges drop into shade.
+
+    roughness, metallic and specular are accepted and ignored: a flat-shaded sprite has no
+    glints, which is the point.
+    """
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = rgba(colour)
-    bsdf.inputs["Roughness"].default_value = roughness
-    bsdf.inputs["Metallic"].default_value = metallic
-    if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = specular
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    for node in list(nodes):
+        if node.type != "OUTPUT_MATERIAL":
+            nodes.remove(node)
+    out = nodes["Material Output"]
+
     if emission is not None:
-        bsdf.inputs["Emission Color"].default_value = rgba(emission)
-        bsdf.inputs["Emission Strength"].default_value = emission_strength
+        flat = emission
+        steps = [] if overhead else [(LIT_SIZE, flat, tones(flat)[2])]
+    else:
+        shade, base, lit = tones(colour)
+        flat = shade
+        steps = [(BASE_SIZE, shade, base)]
+        if not overhead:
+            steps.append((LIT_SIZE, base, lit))
+
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = rgba(flat)
+    emit.inputs["Strength"].default_value = 1.0
+    shader = emit.outputs[0]
+    for size, below, above in steps:
+        toon = nodes.new("ShaderNodeBsdfToon")
+        toon.component = "DIFFUSE"
+        toon.inputs["Size"].default_value = size
+        toon.inputs["Smooth"].default_value = 0.0
+        gain = _toon_gain(size)
+        step = [max(0.0, (a - b) / gain) for a, b in zip(rgba(above)[:3], rgba(below)[:3])]
+        toon.inputs["Color"].default_value = (*step, 1.0)
+        add = nodes.new("ShaderNodeAddShader")
+        links.new(shader, add.inputs[0])
+        links.new(toon.outputs[0], add.inputs[1])
+        shader = add.outputs[0]
+    links.new(shader, out.inputs["Surface"])
     return mat
 
 
@@ -230,10 +305,9 @@ def box(name, x0, y0, z0, x1, y1, z1, mat=None, bevel_width=0.0):
 def crowned_slab(name, x0, y0, x1, y1, z0, z1, crown, mat=None, steps=24, edge=0.02):
     """A slab whose top rises gently to a crown in the middle.
 
-    Vanilla sprites get their volume from a soft light-to-dark gradient across each surface,
-    lit from the top. A dead-flat top under a directional light comes out one even tone; a
-    slight crown turns the north half towards the sun and the south half away, which is that
-    gradient, produced by the model rather than painted on.
+    A dead-flat top under the sun comes out one tone; a slight crown tips its north edge
+    towards the sun and its south edge away, so the cel shading gives it a lit band along the
+    top and a shaded one along the bottom, as a vanilla machine's lid has.
     """
     import bmesh
 

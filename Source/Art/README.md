@@ -34,10 +34,14 @@ one map cell (the drone is modelled in sprite pixels instead; its script says wh
 
 RimWorld's own art is abstract rather than rendered, so the renders are kept in that register:
 
-* **One sun, from the top of the screen**, as every vanilla sprite is lit. North-facing rims
-  catch it, south faces fall into shade, and tall parts throw their shadow down the sprite -
-  across the south-facing station's bays, down the inside of a hopper.
-* **Matte materials, little specular**: forms read by tone, not by glints.
+* **Flat, cel-style shading.** Every material has exactly three tones - shade, base and lit -
+  with hard steps between them and no gradient. A toon shader picks the tone from the angle a
+  surface makes with the light (`riimba3d_common.material`); there is no ambient light, no
+  bounce light and no specular, so nothing in between can creep in.
+* **One sun, from the top of the screen**, as every vanilla sprite is lit, casting no shadows.
+  North-facing slopes take the lit tone, flat tops the base tone, south-facing slopes shade.
+  The drone's turning layers are lit from straight above and use only base and shade.
+* **Ink lines** (Freestyle) round every part, lighter inside the silhouette.
 * **A dark silhouette outline**, painted just inside the edge after rendering, as the game's
   own sprites have. Inside, not grown outside, so a sprite's footprint is exactly what was
   modelled - the overhang mask and the brush coverage are measured against it.
@@ -48,9 +52,8 @@ RimWorld's own art is abstract rather than rendered, so the renders are kept in 
   teal only where something is live.
 
 Parts that glow - the teal lamps, the subcore window, the gold charging contacts - are
-emissive, so they keep their colour in shade. For the contacts that is functional as well as
-right: `verify_bays.py` finds bays by their gold, and in the south view the station's body
-shadows its own bays.
+one flat colour, with only a lit glint on top. For the contacts that is functional as well as
+right: `verify_bays.py` finds bays by their gold, in every view.
 
 ## Rotations are views, not rotations
 

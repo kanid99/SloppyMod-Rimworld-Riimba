@@ -36,20 +36,20 @@ OUT_DIR = os.path.join("Textures", "Things", "Pawn", "Riimba")
 SHELL_H = 26.0          # the shell's height, in sprite pixels
 
 
-def materials():
+def materials(overhead):
+    def mat(*args, **kw):
+        return c.material(*args, overhead=overhead, **kw)
     return {
-        "shell": c.material("Shell", c.SHELL, roughness=0.42, specular=0.35),
-        "shell_dark": c.material("ShellDark", c.SHELL_DARK, roughness=0.6),
-        "shell_lit": c.material("ShellLit", c.SHELL_LIT, roughness=0.38, specular=0.35),
-        "bumper": c.material("Bumper", (170, 176, 186), roughness=0.55),
-        "rubber": c.material("Rubber", c.RUBBER, roughness=0.9),
-        "teal": c.material("Teal", c.TEAL, roughness=0.15, emission=c.TEAL,
-                           emission_strength=2.5),
-        "lens": c.material("Lens", (20, 40, 46), roughness=0.05, specular=0.8,
-                           emission=c.TEAL, emission_strength=1.2),
-        "vent": c.material("Vent", (26, 28, 32), roughness=0.9),
-        "bristle": c.material("Bristle", c.BRUSH, roughness=0.75),
-        "hub": c.material("Hub", c.SHELL_DARK, roughness=0.5),
+        "shell": mat("Shell", c.SHELL),
+        "shell_dark": mat("ShellDark", c.SHELL_DARK),
+        "shell_lit": mat("ShellLit", c.SHELL_LIT),
+        "bumper": mat("Bumper", c.BUMPER),
+        "rubber": mat("Rubber", c.RUBBER),
+        "teal": mat("Teal", c.TEAL, emission=c.TEAL),
+        "lens": mat("Lens", c.TEAL, emission=c.TEAL),
+        "vent": mat("Vent", (26, 28, 32)),
+        "bristle": mat("Bristle", c.BRUSH),
+        "hub": mat("Hub", c.SHELL_DARK),
     }
 
 
@@ -60,15 +60,16 @@ def build_shell(m):
     the same at every heading - verify_brush.py checks the silhouette is rotationally even.
     """
     parts = [c.cylinder("ShellBase", 0, 0, 0, SHELL_H, R, m["shell"], 128, bevel_width=9.0)]
-    # A shallow dome rather than a flat lid: under the sun from the north it grades from lit
-    # to shaded across the top, which is what makes the disc read as a solid object.
+    # A dome rather than a flat lid: under the sun from the north its cel shading falls into
+    # a lit crescent at the top of the screen, a flat base tone over the middle and a shaded
+    # crescent at the bottom - the three flat bands that make a vanilla sprite read as solid.
     parts.append(c.sphere("ShellTop", 0, 0, SHELL_H - 4, R - 14, m["shell_lit"],
-                          scale=(1, 1, 0.13)))
+                          scale=(1, 1, 0.24)))
     parts.append(c.annulus_sector("Seam", R - 16, R - 13.5, 0, 360, SHELL_H - 1, SHELL_H + 3.2,
                                   m["shell_dark"]))
-    parts.append(c.cylinder("Button", 0, 0, SHELL_H + 4, SHELL_H + 10, 17, m["shell"], 64,
+    parts.append(c.cylinder("Button", 0, 0, SHELL_H + 13, SHELL_H + 19, 17, m["shell"], 64,
                             bevel_width=2.5))
-    parts.append(c.annulus_sector("ButtonRing", 17, 19.5, 0, 360, SHELL_H + 4, SHELL_H + 8.5,
+    parts.append(c.annulus_sector("ButtonRing", 17, 19.5, 0, 360, SHELL_H + 13, SHELL_H + 17.5,
                                   m["shell_dark"]))
     return parts
 
@@ -149,7 +150,7 @@ def main():
 
     for name, builder, light, size, outline_px, ink in layers:
         c.reset_scene()
-        builder(materials())
+        builder(materials(overhead=light != "sun"))
         if light == "sun":
             c.add_sun()
         else:
